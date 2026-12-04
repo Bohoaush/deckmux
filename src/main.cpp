@@ -133,6 +133,10 @@ int serve(int count, char** arguments) {
     if (flock(lock, LOCK_EX | LOCK_NB) != 0) throw std::runtime_error("deckmux is already running");
     for (const std::string& stale : listRings(directory)) unlink(stale.c_str());
 
+    // Written by 'make enable'.
+    if (access("/etc/ld.so.conf.d/000-deckmux.conf", F_OK) != 0)
+        log("Only applications started with 'deckmux run' see the virtual inputs; 'sudo make enable' changes that");
+
     std::signal(SIGINT, [](int) { stopping = true; });
     std::signal(SIGTERM, [](int) { stopping = true; });
     std::vector<std::thread> threads;

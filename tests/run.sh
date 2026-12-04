@@ -34,8 +34,8 @@ check() { # description, command...
     if "$@"; then echo "ok    $description"; else echo "FAIL  $description"; failures=$((failures + 1)); fi
 }
 
-client() { # directory, scenario
-    DECKMUX_DIR=$1 timeout 60 build/deckmux run build/client "$2"
+client() { # directory, scenario, arguments...
+    DECKMUX_DIR=$1 timeout 60 build/deckmux run build/client "${@:2}"
 }
 
 serve "$work/a" test
@@ -71,6 +71,7 @@ servers+=($!)
 sleep 2
 check "copies of a shared input" names "$work/b" $'Shared 1\nShared 2'
 check "capture from a card" client "$work/b" capture
+check "FFmpeg's way of opening an input" client "$work/b" ffmpeg "Shared 2"
 check "pixel formats from a card" client "$work/b" formats
 stop
 

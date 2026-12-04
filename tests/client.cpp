@@ -16,6 +16,8 @@
 #include "com.h"
 #include "DeckLinkAPIVideoInput_v11_5_1.h"
 #include "DeckLinkAPIVideoInput_v14_2_1.h"
+#include "DeckLinkAPIConfiguration_v15_3_1.h"
+#include "DeckLinkAPI_v15_3_1.h"
 
 using namespace deckmux;
 
@@ -280,6 +282,77 @@ void legacy() {
     CHECK(callback->frames > 15 && allocator->total >= callback->frames && allocator->outstanding == 0);
 }
 
+// The calls FFmpeg's decklink input makes, in its order: find the device by name,
+// detect the format starting from NTSC, then reconfigure while paused.
+void ffmpeg(const std::string& name) {
+    struct FfmpegAllocator : ComObject<IDeckLinkMemoryAllocator_v14_2_1> {
+        HRESULT QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
+        HRESULT AllocateBuffer(uint32_t size, void** buffer) override {
+            return (*buffer = malloc(size)) ? S_OK : E_OUTOFMEMORY;
+        }
+        HRESULT ReleaseBuffer(void* buffer) override { return free(buffer), S_OK; }
+        HRESULT Commit() override { return S_OK; }
+        HRESULT Decommit() override { return S_OK; }
+    };
+    struct FfmpegCallback : ComObject<IDeckLinkInputCallback_v14_2_1> {
+        std::atomic<bool> detecting{true};
+        std::atomic<uint32_t> mode{bmdModeUnknown};
+        std::atomic<int> frames{0}, audio{0};
+        HRESULT QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
+        HRESULT VideoInputFormatChanged(uint32_t, IDeckLinkDisplayMode* changed, uint32_t) override {
+            mode = changed->GetDisplayMode();
+            return S_OK;
+        }
+        HRESULT VideoInputFrameArrived(IDeckLinkVideoInputFrame_v14_2_1* video, IDeckLinkAudioInputPacket* sound) override {
+            if (detecting || !video || video->GetFlags() & bmdFrameHasNoInputSource) return S_OK;
+            void* bytes = nullptr;
+            CHECK(video->GetBytes(&bytes) == S_OK && bytes);
+            frames++;
+            if (sound) audio++;
+            return S_OK;
+        }
+    };
+    ComPtr<IDeckLink> device;
+    for (const auto& candidate : devices()) {
+        auto attributes = candidate.as<IDeckLinkProfileAttributes_v15_3_1>(IID_IDeckLinkProfileAttributes_v15_3_1);
+        const char* text = nullptr;
+        CHECK(attributes && attributes->GetString(BMDDeckLinkDisplayName, &text) == S_OK);
+        if (name == text) device = candidate;
+        free(const_cast<char*>(text));
+    }
+    if (!device) {
+        fprintf(stderr, "%s: no such device\n", name.c_str());
+        _exit(1);
+    }
+    auto attributes = device.as<IDeckLinkProfileAttributes_v15_3_1>(IID_IDeckLinkProfileAttributes_v15_3_1);
+    CHECK(device.as<IDeckLinkConfiguration_v15_3_1>(IID_IDeckLinkConfiguration_v15_3_1));
+    auto input = device.as<IDeckLinkInput_v14_2_1>(IID_IDeckLinkInput_v14_2_1);
+    CHECK(input);
+    auto callback = ComPtr<FfmpegCallback>::adopt(new FfmpegCallback);
+    auto allocator = ComPtr<FfmpegAllocator>::adopt(new FfmpegAllocator);
+    CHECK(input->SetCallback(callback.get()) == S_OK);
+    CHECK(input->SetVideoInputFrameMemoryAllocator(allocator.get()) == S_OK);
+    bool detects = false;
+    CHECK(attributes->GetFlag(BMDDeckLinkSupportsInputFormatDetection, &detects) == S_OK && detects);
+    CHECK(input->EnableVideoInput(bmdModeNTSC, bmdFormat8BitYUV, bmdVideoInputEnableFormatDetection) == S_OK);
+    CHECK(input->StartStreams() == S_OK);
+    for (int i = 0; i < 30 && callback->mode == bmdModeUnknown; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(input->PauseStreams() == S_OK);
+    CHECK(input->FlushStreams() == S_OK);
+    callback->detecting = false;
+    uint32_t mode = callback->mode, actual = mode;
+    CHECK(mode != bmdModeUnknown);
+    bool supported = false;
+    CHECK(input->DoesSupportVideoMode(bmdVideoConnectionUnspecified, mode, bmdFormat8BitYUV, bmdNoVideoInputConversion,
+                                      bmdSupportedVideoModeDefault, &actual, &supported) == S_OK && supported && actual == mode);
+    CHECK(input->EnableAudioInput(bmdAudioSampleRate48kHz, bmdAudioSampleType16bitInteger, 2) == S_OK);
+    CHECK(input->EnableVideoInput(mode, bmdFormat8BitYUV, bmdVideoInputFlagDefault) == S_OK);
+    CHECK(input->StartStreams() == S_OK);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    CHECK(input->StopStreams() == S_OK);
+    CHECK(callback->frames > 40 && callback->audio == callback->frames);
+}
+
 // Rapid reconfiguration, and dropping the device without stopping it first.
 void lifecycle() {
     for (int round = 0; round < 30; round++) {
@@ -360,5 +433,6 @@ int main(int, char** argv) {
     else if (scenario == "lifecycle") lifecycle();
     else if (scenario == "restart") restart();
     else if (scenario == "discovery") discovery();
+    else if (scenario == "ffmpeg" && argv[2]) ffmpeg(argv[2]);
     else return 2;
 }

@@ -39,11 +39,14 @@ install: all
 	install -D build/deckmux $(DESTDIR)$(PREFIX)/bin/deckmux
 	install -D -m 644 build/libDeckLinkAPI.so $(DESTDIR)$(PREFIX)/lib/deckmux/libDeckLinkAPI.so
 	install -D -m 644 etc/deckmux.service $(DESTDIR)/etc/systemd/system/deckmux.service
+	$(if $(DESTDIR),,$(MAKE) --no-print-directory enable)
 
 # Make every application see the virtual inputs, not just those under 'deckmux run'.
+# The directory takes precedence over the one with Blackmagic's library.
 enable:
 	echo $(PREFIX)/lib/deckmux > /etc/ld.so.conf.d/000-deckmux.conf
 	ldconfig
+	@etc/check-driver $(PREFIX)/lib/deckmux/libDeckLinkAPI.so
 
 disable:
 	rm -f /etc/ld.so.conf.d/000-deckmux.conf

@@ -18,22 +18,20 @@ capture from a card.
     make
     sudo make install
 
+`make install` also makes the virtual inputs visible to all applications. It does not
+modify Blackmagic's files. To undo just that, run `sudo make disable`; applications then
+need to be started with `deckmux run`, e.g. `deckmux run obs`.
+
 ## Use
 
     deckmux devices                          # what is in this computer?
     deckmux serve "DeckLink Mini Recorder"   # share it; leave this running
-    deckmux run obs                          # start applications that see it
-    deckmux run gst-launch-1.0 decklinkvideosrc ! autovideosink
 
-In the application, choose "DeckLink Mini Recorder (deckmux)". To try it without a
-card, share `test`, which produces colour bars.
+Then choose "DeckLink Mini Recorder (deckmux)" in any application, for example:
 
-To make the virtual inputs visible to every application, without `deckmux run`:
+    ffmpeg -f decklink -i "DeckLink Mini Recorder (deckmux)" out.mov
 
-    sudo make enable      # undo with: sudo make disable
-
-This does not modify Blackmagic's files. It is also the way to go for applications whose
-start script sets its own library path, such as CasparCG.
+To try it without a card, share `test`, which produces colour bars.
 
 ## Configuration
 

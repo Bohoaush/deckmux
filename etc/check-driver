@@ -1,0 +1,14 @@
+#!/bin/sh
+# Warns if Blackmagic's library has functions that ours does not pass on, as a
+# future version might: applications that need them would not find them.
+functions() { nm -D --defined-only "$1" | awk '$2 == "T" && $3 !~ /^_/ { print $3 }' | sort; }
+for driver in /usr/lib/libDeckLinkAPI.so /usr/lib64/libDeckLinkAPI.so /usr/lib/*-linux-gnu/libDeckLinkAPI.so; do
+    [ -f "$driver" ] || continue
+    known=$(functions "$1")
+    missing=$(functions "$driver" | grep -vxF "$known")
+    [ -z "$missing" ] && exit 0
+    echo "WARNING: deckmux does not know these functions of $driver:"
+    echo "$missing"
+    echo "If a DeckLink application stops working, run 'sudo make disable' and use 'deckmux run'."
+    exit 0
+done
