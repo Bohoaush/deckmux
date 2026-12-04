@@ -1,0 +1,11 @@
+[Unit]
+Description=Share DeckLink inputs between applications
+After=DesktopVideoHelper.service
+
+[Service]
+ExecStart=deckmux serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

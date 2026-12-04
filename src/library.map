@@ -1,0 +1,4 @@
+{
+    global: Create*; deckmux_library;
+    local: *;
+};
